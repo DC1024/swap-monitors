@@ -147,6 +147,30 @@ def main():
     check("最大化窗口的 plan.from.left 与表格里的 rect.left 确实不是一个数",
           _plan_from == -1855 and _row_left == -8, f"from={_plan_from} rect={_row_left}")
 
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    sw = G.sw
+    screens = []
+    for m in MONITORS:
+        area = sw.RECT(m["left"], m["top"], m["right"], m["bottom"])
+        screens.append(SimpleNamespace(rect=area, work=area, device=m["device"], primary=m["primary"]))
+    area = sw.RECT(-2200, 100, -2000, 200)
+    wins = [sw.Win(code, "Test", "Test", 1, "test.exe", area, 0,
+                   SimpleNamespace(showCmd=code, rcNormalPosition=area)) for code in (1, 2, 3)]
+    with patch.object(sw, "enumerate_monitors", return_value=screens), \
+            patch.object(sw, "enumerate_windows", return_value=wins):
+        for lang, normal in (("zh", "普通"), ("en", "Normal")):
+            G.apply_language({"lang": lang})
+            rows = app.refresh()["windows"]
+            ns = app._make_args()
+            ns.dry_run = True
+            plan = G.run_with_args(ns)["plan"]
+            check(f"{lang} 清单和计划都有稳定的状态码", [r["state_code"] for r in rows] == [1, 2, 3]
+                  and [r["state_code"] for r in plan] == [1, 2, 3])
+            check(f"{lang} 状态文字与 GUI 一致", rows[0]["state"] == plan[0]["state"] ==
+                  app.tree.set("1", "state") == normal)
+            check(f"{lang} 计划的屏号可直接读取", all((p["from_monitor"], p["to_monitor"]) == (1, 2) for p in plan))
     root.destroy()
 
     print()

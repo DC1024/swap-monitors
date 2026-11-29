@@ -697,7 +697,8 @@ def swap(args):
                     # from 是 rcNormalPosition、表格里显示的是当前 rect，两边永远对不上。
                     "hwnd": int(w.hwnd),
                     "monitor": (w.mon + 1) if w.mon is not None else None,
-                    "state": w.state_name(), "title": w.title, "label": w.label,
+                    "state": w.state_name(), "state_code": w.state,
+                    "title": w.title, "label": w.label,
                     "proc": w.proc, "pid": w.pid, **rect_json(w.rect),
                 } for w in sorted(wins, key=lambda w: (w.mon if w.mon is not None else 9,
                                                        w.rect.left))],
@@ -758,7 +759,8 @@ def swap(args):
             # 与 windows[].hwnd 同一个值，GUI 靠它把「互换后」这一列对回表格行
             "hwnd": int(p["w"].hwnd),
             "title": p["w"].title, "proc": p["w"].proc, "pid": p["w"].pid,
-            "state": p["w"].state_name(), "mode": p["pm"],
+            "state": p["w"].state_name(), "state_code": p["w"].state, "mode": p["pm"],
+            "from_monitor": p["si"] + 1, "to_monitor": p["di"] + 1,
             "direction": T("屏{src}→屏{dst}", src=p["si"] + 1, dst=p["di"] + 1),
             "from": rect_json(p["base"]), "to": rect_json(p["to"]),
         } for p in plan],

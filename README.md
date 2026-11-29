@@ -212,8 +212,10 @@ python swap_windows.py --gui                  # 静默执行，只在失败时�
 > **命令行输出也跟着界面语言走**（v1.2.0 起）。`--help`、`--list` 的表头、`--dry-run`
 > 的计划、各种报错，都和主界面用同一个语言设置（配置文件里的 `lang`）。独立跑
 > `python swap_windows.py` 时没有人设过语言，所以是默认的中文；从 GUI 透传进来时
-> 用的是界面上选的那个。`--json` 不受影响 —— 它本来就是纯 ASCII 的机器可读格式，
-> 字段名和值（`"mode": "translate"`、`"state"` 等）永远不翻译，别拿它们做本地化。
+> 用的是界面上选的那个。`--json` 使用 ASCII 转义，字段名和 `mode` 枚举值跨语言稳定。
+> 脚本可读取 `windows[].state_code` 或 `plan[].state_code`，整数值取自 Win32 `showCmd`（1 普通、2 最小化、3 最大化）。
+> 原有 `state` 字段保留本地化显示名称，GUI 表格继续使用它。计划中的 `from_monitor`、`to_monitor` 是从 1 开始的屏号；
+> `direction` 是给人看的方向文字。窗口显示名 `label`、错误和提示文字也可能随语言变化。
 
 ---
 
