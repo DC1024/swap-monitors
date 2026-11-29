@@ -469,7 +469,7 @@ def parse_hotkey(spec):
     if not mods & (MOD_CONTROL | MOD_ALT | MOD_WIN):
         raise ValueError(T("必须带上 Ctrl / Alt / Win 之一："
                            "只按一个字母会把正常输入全抢走"))
-    return mods, vk, "+".join(names)
+    return mods, vk, "+".join(dict.fromkeys(names))
 
 
 # ======================================== 托盘图标：显示在任务栏上，还是收进 ^

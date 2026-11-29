@@ -109,6 +109,11 @@ for spec in probe:
     mains = [p for p in shown.split("+") if p not in MODS]
     check(f"{spec!r} 被接受时显示名只有 1 个主键", len(mains) == 1, f"显示 {shown}")
 
+for spec, mask, label in (("CTRL+control+S", G.MOD_CONTROL, "Ctrl+S"),
+                          ("super+shift+cmd+WIN+shift+S", G.MOD_WIN | G.MOD_SHIFT, "Win+Shift+S"),
+                          ("alt+ctrl+ALT+s", G.MOD_ALT | G.MOD_CONTROL, "Alt+Ctrl+S")):
+    check(f"{spec} 合并重复修饰位并保留顺序", G.parse_hotkey(spec) == (mask, ord("S"), label))
+
 print()
 if failures:
     print(f"共 {len(failures)} 项失败: {failures}")
