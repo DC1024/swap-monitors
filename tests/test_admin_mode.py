@@ -263,6 +263,13 @@ for minimized in (False, True):
         check("重新抢锁失败后退出", G._maybe_hand_over_to_admin(minimized) is True)
         check("仅手动启动时唤醒持锁实例", signal.call_count == int(not minimized))
 
+for args, expected in ((["--minimized"], 0), ([], 1)):
+    with patch.object(sys, "argv", ["swap_gui.py", *args]), \
+            patch.object(G, "_acquire_single_instance", return_value=False), \
+            patch.object(G, "_signal_show_existing") as signal, patch.object(G.tk, "Tk") as new_window:
+        check("重复启动正常退出", G.main() == 0)
+        check("重复启动只在手动入口唤醒", signal.call_count == expected and not new_window.called)
+
 # ============================================================
 section("③ 单实例互斥体（真开子进程，验证跨进程语义）")
 if not G._acquire_single_instance():

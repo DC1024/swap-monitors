@@ -2801,7 +2801,8 @@ def main():
     # 若「任务拉起的实例」已经在跑，交棒会扑空（任务策略是 IgnoreNew），
     # 结果是双击 exe 什么都不发生。先抢互斥体失败 → 直接把老实例叫到前台。
     if not _acquire_single_instance():
-        _signal_show_existing()
+        if not startup_min:
+            _signal_show_existing()
         return 0
     _consume_show_flag()           # 清掉可能残留的旧旗标，免得开机时莫名冒出窗口
 
