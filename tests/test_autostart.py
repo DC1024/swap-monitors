@@ -124,6 +124,33 @@ with patch.object(sys, "frozen", True, create=True):
     write_cmd(G._autostart_cmd_text())
     check("打包版仅含 exe 的启动项保持有效", not G.sync_autostart_if_moved())
 
+import tkinter as tk
+os.remove(G.AUTOSTART_CMD)
+root = tk.Tk()
+root.withdraw()
+with patch.object(G, "_run_schtasks", return_value=(1, "missing")):
+    app = G.App(root)
+try:
+    with patch.object(G.messagebox, "showwarning") as warn:
+        app.auto_var.set(True)
+        with patch.object(os, "replace", side_effect=PermissionError("write denied")):
+            app.set_autostart()
+        check("写失败回滚配置和控件且无残留文件", not app.auto_var.get() and not G.load_cfg()["autostart"]
+              and not os.listdir(TMP) and warn.call_count == 1)
+        app.auto_var.set(True)
+        app.set_autostart()
+        check("解除拒绝后可开启", G.load_cfg()["autostart"] and os.path.isfile(G.AUTOSTART_CMD))
+        app.auto_var.set(False)
+        with patch.object(os, "remove", side_effect=PermissionError("delete denied")):
+            app.set_autostart()
+        check("删除失败保留启动项并恢复勾选与配置", app.auto_var.get() and G.load_cfg()["autostart"]
+              and os.path.isfile(G.AUTOSTART_CMD) and warn.call_count == 2)
+        app.auto_var.set(False)
+        app.set_autostart()
+        check("重试删除后关闭", not G.load_cfg()["autostart"] and not os.path.exists(G.AUTOSTART_CMD))
+finally:
+    root.destroy()
+
 print()
 if failures:
     print(f"共 {len(failures)} 项失败: {failures}")

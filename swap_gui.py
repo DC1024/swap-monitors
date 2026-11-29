@@ -895,8 +895,16 @@ def _ascii_path(path):
 def _write_ascii_file(path, text):
     """按 cmd.exe 能正确解析的编码写文件：全 ASCII 用 ascii，否则用系统 ANSI(mbcs)。"""
     enc = "ascii" if all(ord(c) < 128 for c in text) else "mbcs"
-    with open(path, "w", encoding=enc, errors="strict", newline="") as f:
-        f.write(text)
+    import tempfile
+    data = text.encode(enc)
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
     return enc
 
 
@@ -1836,8 +1844,6 @@ class App:
     # ---------- 自启 ----------
     def set_autostart(self):
         on = self.auto_var.get()
-        self.cfg["autostart"] = on
-        self._save()
         try:
             if on:
                 os.makedirs(STARTUP_DIR, exist_ok=True)
@@ -1845,13 +1851,18 @@ class App:
                 _write_ascii_file(AUTOSTART_CMD, _autostart_cmd_text())
                 self.set_status(T("已设置开机自启：{path}", path=AUTOSTART_CMD))
             else:
-                if os.path.exists(AUTOSTART_CMD):
+                try:
                     os.remove(AUTOSTART_CMD)
+                except FileNotFoundError:
+                    pass
                 self.set_status(T("已取消开机自启"))
         except Exception as e:  # noqa: BLE001
-            messagebox.showwarning(APP_TITLE,
-                                   T("修改开机自启失败：{err}", err=e),
-                                   parent=self.root)
+            self.auto_var.set(self.cfg.get("autostart", False))
+            error = T("修改开机自启失败：{err}", err=e)
+            self.set_status(error)
+            messagebox.showwarning(APP_TITLE, error, parent=self.root)
+            return
+        self._save()
 
     # ---------- 记住管理员模式 ----------
     def set_run_as_admin(self):
