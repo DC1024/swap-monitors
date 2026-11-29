@@ -102,6 +102,26 @@ check("判定为成功", ok is True)
 check("不浪费轮询", t.add_calls == 1 and t.rect_calls == 1,
       f"add={t.add_calls} rect={t.rect_calls}")
 
+from unittest.mock import patch
+
+tray = G.TrayThread(queue.Queue())
+tray.hwnd = 1
+tray.hicon = 2
+with patch.object(G.shell32, "Shell_NotifyIconW", side_effect=[True, True, False, True, True]) as notify, \
+        patch.object(tray, "_icon_rect", return_value=None), patch.object(G.time, "sleep"):
+    tray._ensure_icon()
+    first_nid = tray.nid
+    tray._ensure_icon()
+    check("心跳确认已有图标，保留注册结构", tray.nid is first_nid)
+    tray._ensure_icon()
+    check("修改失败后重新注册", tray.nid is not first_nid)
+    tray._on_message(1, G.WM_TASKBARCREATED, 0, 0)
+    tray._ensure_icon()
+    check("Explorer 重启后直接重新添加", [call.args[0] for call in notify.call_args_list] ==
+          [G.NIM_ADD, G.NIM_MODIFY, G.NIM_MODIFY, G.NIM_ADD, G.NIM_ADD])
+    check("每次确认或恢复都回报成功", list(tray.results.queue) ==
+          [("tray_ok", True)] * 3 + [("tray_reinit", None), ("tray_ok", True)])
+
 print()
 if failures:
     print(f"❌ {len(failures)} 项未通过：")

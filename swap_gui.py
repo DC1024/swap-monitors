@@ -667,6 +667,8 @@ class TrayThread(threading.Thread):
         还会把 self.nid 清成 None，导致之后刷新提示、弹气泡、退出时摘图标
         全部静默失效。加成功过就只轮询矩形。
         """
+        if self.nid is not None and self._refresh_tip():
+            return True
         added = False
         for i in range(tries):
             if not added:
@@ -736,7 +738,7 @@ class TrayThread(threading.Thread):
             return
         self.nid.uFlags = NIF_TIP
         self.nid.szTip = self._tip_text()
-        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self.nid))
+        return bool(shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self.nid)))
 
     def _balloon(self, title, text, warning=False):
         if not self.nid:
@@ -2486,12 +2488,10 @@ class App:
         self._tray_beat += 1
         if self._tray_beat >= 250:                  # 250 × 80ms ≈ 20s
             self._tray_beat = 0
-            if self.tray_ok and self.hk and self.hk.icon_rect() is None:
+            if self.hk and (not self.tray_ok or self.hk.icon_rect() is None):
                 if self._tray_reinit_left > 0:
                     self._tray_reinit_left -= 1
                     self.hk.reinit_tray()
-                    if not self._tray_reinit_left:
-                        self.set_status(T("托盘图标反复挂不上，热键照常可用（可试着重启一下资源管理器）"))
         try:
             while True:
                 ev, val = self.q.get_nowait()
@@ -2512,10 +2512,13 @@ class App:
                 elif ev == "tray_ok":
                     self.tray_ok = bool(val)
                     self._hk_label(ok=True)
-                    if not val:
+                    if val:
+                        self._tray_reinit_left = 10
+                        self._maybe_hint_overflow()
+                    elif self._tray_reinit_left:
                         self.set_status(T("托盘图标创建失败（热键仍可用）"))
                     else:
-                        self._maybe_hint_overflow()
+                        self.set_status(T("托盘图标反复挂不上，热键照常可用（可试着重启一下资源管理器）"))
                 elif ev == "tray_reinit":
                     # 收到的是 TrayThread 的回传，转成命令让它自己重挂
                     if self.hk:
