@@ -2747,8 +2747,12 @@ def _maybe_hand_over_to_admin(startup_min):
     if not ok:
         cfg["_handover_show"] = False
         save_cfg({k: cfg[k] for k in DEFAULT_CFG if k in cfg})
-        _acquire_single_instance()   # 交棒失败，把互斥体拿回来自己用
-        return False
+        if _acquire_single_instance():
+            return False
+        # 交棒期间另一个实例已接管，当前进程应退出。
+        if not startup_min:
+            _signal_show_existing()
+        return True
     # 给自己一点时间让新实例起来，避免托盘/热键出现空档
     time.sleep(0.6)
     return True

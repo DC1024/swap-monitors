@@ -250,6 +250,19 @@ else:
         G.save_cfg(_saved_cfg)
 
 
+# 交棒失败后，另一实例可能已在空档中接管；只在手动启动时唤醒它。
+from unittest.mock import Mock, patch
+
+for minimized in (False, True):
+    signal = Mock()
+    with patch.multiple(G, load_cfg=lambda: {"run_as_admin": True},
+                        save_cfg=lambda cfg: None, is_elevated=lambda: False,
+                        task_exists=lambda: True, _release_single_instance=lambda: None,
+                        start_elevated_task=lambda: (False, "busy"),
+                        _acquire_single_instance=lambda: False, _signal_show_existing=signal):
+        check("重新抢锁失败后退出", G._maybe_hand_over_to_admin(minimized) is True)
+        check("仅手动启动时唤醒持锁实例", signal.call_count == int(not minimized))
+
 # ============================================================
 section("③ 单实例互斥体（真开子进程，验证跨进程语义）")
 if not G._acquire_single_instance():
