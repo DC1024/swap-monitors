@@ -68,7 +68,7 @@ check("内容可被 cmw 解析（纯 ASCII 或可 mbcs 编码）",
 print()
 print("== 2) 记录路径的读回 ==")
 write_cmd(G._autostart_cmd_text())
-recorded = G._autostart_recorded_exe()
+recorded = G._autostart_recorded_paths()[0]
 check("能读回刚写进去的路径", recorded is not None, f"读到 {recorded}")
 check("读回的路径就是当前 exe（忽略短路径差异）",
       recorded and G._same_path(recorded, G._autostart_exe()),
@@ -102,7 +102,7 @@ check("重写后不再需要更新", G._autostart_needs_update() is False)
 with open(G.AUTOSTART_CMD, "r", encoding="mbcs", errors="replace") as f:
     after = f.read()
 check("重写后内容是当前 exe 的位置",
-      G._same_path(G._autostart_recorded_exe() or "", G._autostart_exe()))
+      G._same_path(G._autostart_recorded_paths()[0] or "", G._autostart_exe()))
 
 # 再来一次：已经是对的，不该重复写
 changed2 = G.sync_autostart_if_moved()
@@ -111,9 +111,18 @@ check("已经正确时不重复写（幂等）", changed2 is False)
 print()
 print("== 5) 短路径/长路径混着也能认出是同一个文件 ==")
 short = G._ascii_path(G._autostart_exe())
-write_cmd('@echo off\r\nstart "" "%s" --minimized\r\n' % short)
-check("8.3 短路径写进去也算同一个文件", G._autostart_needs_update() is False,
-      f"短={short} 长={G._autostart_exe()}")
+script = G._ascii_path(os.path.abspath(G.__file__))
+for entry in ('', ' "C:\\old place\\swap_gui.py"'):
+    write_cmd(f'start "" "{short}"{entry} --minimized\r\n')
+    check("解释器相同但脚本缺失或搬迁时重写", G.sync_autostart_if_moved())
+    check("修复后的脚本指向当前入口", G._same_path(G._autostart_recorded_paths()[1], script))
+    check("同一脚本不重复修复", not G.sync_autostart_if_moved())
+write_cmd(f'start "" "{short}" "{script}" --minimized\r\n')
+check("8.3 短路径写进去也算同一个文件", not G._autostart_needs_update())
+from unittest.mock import patch
+with patch.object(sys, "frozen", True, create=True):
+    write_cmd(G._autostart_cmd_text())
+    check("打包版仅含 exe 的启动项保持有效", not G.sync_autostart_if_moved())
 
 print()
 if failures:

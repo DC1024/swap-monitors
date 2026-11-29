@@ -947,23 +947,29 @@ def _autostart_cmd_text():
             f'start "" {target} --minimized\r\n')
 
 
-def _autostart_recorded_exe():
-    """读现有 .cmd 里记录的 exe 路径；文件不存在或读不出来就返回 None。"""
+def _autostart_recorded_paths():
+    """读取启动命令中的程序与可选脚本路径。"""
     try:
         with open(AUTOSTART_CMD, "r", encoding="mbcs", errors="replace") as f:
             text = f.read()
     except Exception:
         return None
-    m = re.search(r'start\s+""\s+"([^"]+)"', text)
-    return m.group(1) if m else None
+    for line in text.splitlines():
+        match = re.fullmatch(r'start\s+""\s+"([^"]+)"(?:\s+"([^"]+)")?\s+--minimized',
+                             line.strip(), re.IGNORECASE)
+        if match:
+            return match.groups()
+    return None
 
 
 def _autostart_needs_update():
-    """自启项是否需要重写：文件丢了，或里面记的路径已经不是当前的 exe。"""
-    recorded = _autostart_recorded_exe()
-    if recorded is None:
-        return True                      # 文件不存在/读不出来 → 按配置重建
-    return not _same_path(recorded, _autostart_exe())
+    recorded = _autostart_recorded_paths()
+    if recorded is None or not _same_path(recorded[0], _autostart_exe()):
+        return True
+    script = recorded[1]
+    if getattr(sys, "frozen", False):
+        return script is not None
+    return script is None or not _same_path(script, os.path.abspath(__file__))
 
 
 def sync_autostart_if_moved():
