@@ -1095,6 +1095,14 @@ def _esc(s):
     return saxutils.escape(s or "")
 
 
+def _supports_admin_task():
+    return bool(getattr(sys, "frozen", False))
+
+
+def _source_admin_hint():
+    return T("源码使用通用 Python 解释器，无法记住管理员模式。需要提权时，请点击「以管理员身份重启」并确认 UAC。")
+
+
 def _task_exe():
     """计划任务要拉起的 exe。frozen 是自己；源码方式用 pythonw。"""
     return _autostart_exe()
@@ -1247,6 +1255,8 @@ def _decode_console(b):
 
 def _run_schtasks(args):
     """调 schtasks 并回传 (返回码, 输出)。用 CREATE_NO_WINDOW 免得闪黑窗。"""
+    if not _supports_admin_task():
+        return -1, _source_admin_hint()
     import subprocess
     try:
         p = subprocess.run([_schtasks_exe()] + args, capture_output=True,
@@ -1292,6 +1302,8 @@ def task_points_to_current_exe():
 
 def create_elevated_task():
     """创建/更新「最高权限」计划任务。必须已在管理员权限下调用，否则 schtasks 会失败。"""
+    if not _supports_admin_task():
+        return False, _source_admin_hint()
     import tempfile
     xml = _task_xml()
     fd, path = tempfile.mkstemp(suffix=".xml", prefix="swapmon_task_")
@@ -1397,11 +1409,6 @@ def verify_elevated_task():
                 ("frozen(打包运行)", bool(getattr(sys, "frozen", False))),
                 ("配置文件", CFG_PATH),
                 ("当前是否管理员", is_elevated()),
-                ("计划任务名", TASK_NAME),
-                ("计划任务存在", task_exists()),
-                ("任务为最高权限", task_runlevel_is_highest()),
-                ("任务指向当前程序", task_points_to_current_exe()),
-                ("任务要拉起的程序", _task_exe()),
                 ("开机自启 .cmd 存在", os.path.exists(AUTOSTART_CMD)),
                 ("单实例互斥体名", single_mutex_name()),
                 ("单实例本次抢锁", lock_msg),
@@ -1409,9 +1416,16 @@ def verify_elevated_task():
                 ("用户 SID", _current_user_sid() or T("（取不到！）"))):
             lines.append(T("{label}: {value}", label=T(_label), value=_val))
         cfg = load_cfg()
-        for _label, _val in (("配置 run_as_admin", cfg.get("run_as_admin")),
-                             ("配置 autostart", cfg.get("autostart"))):
-            lines.append(T("{label}: {value}", label=T(_label), value=_val))
+        if _supports_admin_task():
+            for _label, _val in (("计划任务名", TASK_NAME), ("计划任务存在", task_exists()),
+                                 ("任务为最高权限", task_runlevel_is_highest()),
+                                 ("任务指向当前程序", task_points_to_current_exe()),
+                                 ("任务要拉起的程序", _task_exe()),
+                                 ("配置 run_as_admin", cfg.get("run_as_admin"))):
+                lines.append(T("{label}: {value}", label=T(_label), value=_val))
+        else:
+            lines.append(_source_admin_hint())
+        lines.append(T("{label}: {value}", label=T("配置 autostart"), value=cfg.get("autostart")))
     except Exception as e:                                  # noqa: BLE001
         lines.append(T("诊断过程出错: {err}", err=e))
     return "\n".join(lines)
@@ -1477,7 +1491,7 @@ class App:
         if self.cfg.get("autostart"):
             self.root.after(200, self._autostart_selfheal)
         # 管理员模式自愈：补建/更新/清理计划任务，让「记住管理员」真的记住
-        if self.cfg.get("run_as_admin") or self.cfg.get("_pending_admin_setup"):
+        if _supports_admin_task() and (self.cfg.get("run_as_admin") or self.cfg.get("_pending_admin_setup")):
             self.root.after(300, self._admin_selfheal)
 
     def _autostart_selfheal(self):
@@ -1667,16 +1681,19 @@ class App:
         self.focus_var = tk.BooleanVar(value=self.cfg["restore_focus"])
         self.notify_var = tk.BooleanVar(value=self.cfg["notify_on_swap"])
         self.auto_var = tk.BooleanVar(value=self.cfg["autostart"])
-        self.admin_var = tk.BooleanVar(value=self.cfg["run_as_admin"])
         for var, text, cmd in (
                 (self.skipmin_var, T("跳过最小化窗口"), self._save),
                 (self.scale_var, T("分辨率不同的屏之间等比缩放（否则纯平移）"), self._save),
                 (self.focus_var, T("互换后把焦点还给原来的窗口"), self._save),
                 (self.notify_var, T("互换完成后弹出提示（托盘气泡）"), self._save),
-                (self.auto_var, T("开机自动启动（开机后静默待在托盘）"), self.set_autostart),
-                (self.admin_var, T("记住管理员模式（管理员窗口也能搬，启动不再弹 UAC）"),
-                 self.set_run_as_admin)):
+                (self.auto_var, T("开机自动启动（开机后静默待在托盘）"), self.set_autostart)):
             Toggle(opts, text, var, cmd).pack(anchor="w", pady=1)
+        if _supports_admin_task():
+            self.admin_var = tk.BooleanVar(value=self.cfg["run_as_admin"])
+            Toggle(opts, T("记住管理员模式（管理员窗口也能搬，启动不再弹 UAC）"),
+                   self.admin_var, self.set_run_as_admin).pack(anchor="w", pady=1)
+        else:
+            ttk.Label(opts, text=_source_admin_hint(), wraplength=340).pack(anchor="w", pady=1)
 
         # 语言开关。放在选项这一列而不是窗口右上角：这里的高度是**内容长出来的**，
         # _fit() 会自己量到，不会像菜单栏那样被漏算（菜单栏不计入 reqheight，
@@ -1802,7 +1819,7 @@ class App:
                 self.elev_btn.configure(state="disabled")
             except Exception:
                 pass
-        elif self.cfg.get("run_as_admin"):
+        elif _supports_admin_task() and self.cfg.get("run_as_admin"):
             self.perm_lbl.configure(
                 text=T("权限：普通用户（已设管理员模式，重启后生效）"),
                 foreground=C_WARN)
@@ -1871,6 +1888,8 @@ class App:
         开启时要建一个「最高权限」计划任务 —— 这一步本身需要管理员权限，
         所以未提权时就先引导用户以管理员身份重启一次，重启后自动完成创建。
         """
+        if not _supports_admin_task():
+            return
         on = self.admin_var.get()
         if on:
             if not is_elevated():
@@ -1926,6 +1945,8 @@ class App:
 
     def _prompt_elevate_for_admin(self):
         """未提权时询问是否顺手提权重启以创建任务；返回 True 表示已发起重启。"""
+        if not _supports_admin_task():
+            return False
         if not messagebox.askyesno(
                 APP_TITLE,
                 T("「记住管理员模式」需要创建一条「以最高权限运行」的计划任务，"
@@ -1957,6 +1978,8 @@ class App:
         （`set_run_as_admin` 只在任务真的建成之后才把它置 True），
         所以这两件事必须分开判断，否则提权重启回来什么也不会发生。
         """
+        if not _supports_admin_task():
+            return
         want = bool(self.cfg.get("run_as_admin"))
         pending = bool(self.cfg.get("_pending_admin_setup"))
 
@@ -2645,8 +2668,9 @@ class App:
             "autostart": bool(self.auto_var.get()),
             "notify_on_swap": bool(self.notify_var.get()),
             "permute": {str(k): v for k, v in sorted(self.perm.items())},
-            "run_as_admin": bool(self.admin_var.get()),
         })
+        if _supports_admin_task():
+            self.cfg["run_as_admin"] = bool(self.admin_var.get())
         # 只落已知的键 —— 顺便把老版本留下的 start_minimized 之类陈旧配置清掉，
         # 否则它会一直躺在那儿让人误以为是有效的设置
         save_cfg({k: self.cfg[k] for k in DEFAULT_CFG if k in self.cfg})
@@ -2756,6 +2780,8 @@ def _maybe_hand_over_to_admin(startup_min):
 
     返回 True 表示已经交棒，调用方应当立刻结束本进程。
     """
+    if not _supports_admin_task():
+        return False
     cfg = load_cfg()
     if not cfg.get("run_as_admin"):
         return False
@@ -2828,7 +2854,7 @@ def main():
     app = App(root)
     app.start_hotkey()
     # 交棒过来的实例：任务动作带的是 --minimized，但这个旗标说明该显示界面
-    if app.cfg.get("_handover_show"):
+    if _supports_admin_task() and app.cfg.get("_handover_show"):
         app.cfg["_handover_show"] = False
         app._save()
         startup_min = False

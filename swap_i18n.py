@@ -117,6 +117,8 @@ EN_TEXT = {
         "Start with Windows (stays quietly in the tray)",
     "记住管理员模式（管理员窗口也能搬，启动不再弹 UAC）":
         "Remember admin mode (move elevated windows too, no UAC prompt)",
+    "源码使用通用 Python 解释器，无法记住管理员模式。需要提权时，请点击「以管理员身份重启」并确认 UAC。":
+        "Admin mode cannot be remembered when running from source with a general-purpose Python interpreter. To elevate, click “Restart as admin” and confirm the UAC prompt.",
 
     # ---- 主操作按钮 ----
     "立即互换": "Swap now",

@@ -111,7 +111,9 @@ try:
     G.is_elevated = lambda: True
     G.create_elevated_task = lambda: (rebuilt.append(1), (True, ""))[1]
     try:
-        moved = G.sync_task_if_moved()
+        from unittest.mock import patch
+        with patch.object(sys, "frozen", True, create=True):
+            moved = G.sync_task_if_moved()
     finally:
         G.is_elevated, G.create_elevated_task = _orig_elev, _orig_create
     check("任务已经指向当前 exe 时不重建", rebuilt == [], f"重建了 {len(rebuilt)} 次")

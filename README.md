@@ -30,7 +30,7 @@
 | **常驻托盘** | 点 `✕` 或最小化都收进**系统托盘**，不占任务栏；左键托盘图标唤回界面，右键可直接互换/退出。**手动双击一定看得见界面**，只有开机自启才静默待在托盘 |
 | **托盘图标不会丢** | 注册失败会自动重试；资源管理器重启后会收到广播自动重挂；每 20 秒心跳确认图标还在。图标默认收在 Win11 的 `^ 隐藏的图标` 里（**v1.1.9 起不再擅自把它固定到任务栏上**），程序会告诉你它在哪、想常显该怎么拖出来（程序**不会**弹第二个实例，重复双击只是把已有窗口叫到前台） |
 | **无标题窗口也能搬** | Electron 应用（DeepSeek Harness、VS Code、Discord…）的主窗口常常没有标题，这类窗口照样识别、照样搬，列表里显示为 `[无标题] 进程名` |
-| **能搬动管理员窗口** | 普通权限搬不动以管理员身份运行的程序，界面里有一键「以管理员身份重启」；真遇到搬不动的窗口时会主动问你要不要提权。勾上 **「记住管理员模式」** 后改用一条「最高权限」计划任务启动，**以后开机和双击都不再弹 UAC** |
+| **能搬动管理员窗口** | 普通权限搬不动以管理员身份运行的程序，界面里有一键「以管理员身份重启」；真遇到搬不动的窗口时会主动问你要不要提权。发布版 exe 勾上 **「记住管理员模式」** 后改用一条「最高权限」计划任务启动，**以后开机和双击都不再弹 UAC** |
 | **分辨率无关** | 两块屏尺寸一致时纯平移（不缩放、不丢像素）；不一致时自动等比缩放并夹进工作区。1920×1080 / 1440p / 4K / 带鱼屏 / 横排竖排都适用。**按「屏对」分别判断**，多屏混排也能每对各走各的方式 |
 | **零依赖** | 免安装单文件 exe，自带 Python 运行时；源码也只用 Python 标准库（`ctypes` + `tkinter`） |
 | **中英双语界面** | 界面底部「界面语言」可切 `中文` / `English` / `跟随系统`，**默认中文**。切换后**重启程序**才生效 —— 刻意不做热重绘，免得出现「一半换了、一半没换」的中间态 |
@@ -106,7 +106,7 @@ sha256sum -c SHA256SUMS.txt                          # Linux / macOS / Git Bash
 | 互换后把焦点还给原来的窗口 | 勾上则互换完把你互换前正在用的那个窗口切回前台（关掉就让被搬动的窗口留在前台）。默认开，命令行对应 `--no-restore-focus` |
 | 互换完成后弹出提示（托盘气泡） | 关掉就静默执行，不弹任何提示。默认开 |
 | 开机自动启动（开机后静默待在托盘） | 写一个启动项，开机就在托盘待命 —— 这是**唯一**会静默进托盘的方式。把 exe 换到别的目录/别的盘**不用重新设置**：每次启动会比对启动项里记的路径，不一致就自动重写 |
-| 记住管理员模式 | 见下面「管理员模式」。勾上之后开机与双击都是以管理员身份启动，**不再弹 UAC** |
+| 记住管理员模式（仅发布版 exe） | 见下面「管理员模式」。勾上之后开机与双击都是以管理员身份启动，**不再弹 UAC** |
 
 设置保存在 `%APPDATA%\SwapMonitors\config.json`，删掉这个文件即可恢复默认。
 （从 v1.0 升级上来时这个文件沿用，热键等设置不会丢。）
@@ -117,7 +117,9 @@ sha256sum -c SHA256SUMS.txt                          # Linux / macOS / Git Bash
 普通权限的进程去 `SetWindowPos` 它们会被系统拒绝（UAC 的**完整性级别隔离**）。
 解决办法是让自己也以管理员身份跑，但每次启动都弹一次 UAC 太烦。
 
-勾上 **「记住管理员模式」** 后：
+**从源码运行**时，启动目标是通用 Python 解释器。为避免给解释器设置长期最高权限，源码版只支持逐次提权。需要时点击 **「以管理员身份重启」**，在 UAC 提示中确认即可。源码版会忽略共享配置里的管理员模式设置，已有发布版任务请在发布版中管理。
+
+**发布版 exe** 勾上 **「记住管理员模式」** 后：
 
 1. 程序注册一条名为 `SwapMonitors-Elevated` 的**计划任务**，
    触发条件是「该用户登录时」，运行级别是 **`HighestAvailable`（最高权限）**。
@@ -570,7 +572,7 @@ snapped window stays snapped. Same-size screens are handled as a pure integer tr
 (fully reversible, pixel-exact); mismatched sizes fall back to proportional scaling, decided
 per screen *pair*. Runs in the system tray, can relaunch itself elevated to move admin-owned
 windows, and has zero third-party dependencies — the `ctypes` + `tkinter` source is ~2k
-lines of Python.
+lines of Python. When running from source, click **Restart as admin** and confirm UAC each time you need elevation. Only the packaged executable offers **Remember admin mode**, so the general-purpose Python interpreter is never registered by the source version as a persistent elevated task.
 
 Windows only. Download `SwapMonitors.exe` from
 [Releases](https://github.com/DC1024/swap-monitors/releases/latest).

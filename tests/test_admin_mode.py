@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import Mock, patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -129,6 +130,11 @@ check("原来的写法（mbcs 硬解）确实会坏 —— 反证这个坑是真
 
 
 # ============================================================
+# 后续持久任务用例模拟发布版，查询、创建、运行和删除均不访问本机任务计划服务。
+_frozen = patch.object(sys, "frozen", True, create=True)
+_frozen.start()
+_scheduler = patch.object(G, "_run_schtasks", return_value=(1, "missing"))
+_scheduler.start()
 section("③ 计划任务 XML 的内容")
 sid = G._current_user_sid()
 print(f"  当前用户 SID = {sid}")
@@ -170,16 +176,12 @@ check("schtasks 可执行文件定位成功", bool(G._schtasks_exe()), G._schtas
 
 
 # ============================================================
-section("③ 任务查询接口：只读、不抛异常")
+section("③ 发布版任务查询与创建（任务计划服务替身）")
 try:
-    ex = G.task_exists()
-    check("task_exists() 返回 bool", isinstance(ex, bool), repr(ex))
-    if ex:
-        print("  [i] 本机确实存在该计划任务（之前手动建过？）")
-        print(f"  [i] 是否最高权限: {G.task_runlevel_is_highest()}")
-        print(f"  [i] 是否指向当前程序: {G.task_points_to_current_exe()}")
-    else:
-        print("  [i] 本机尚无该任务 —— 符合预期（本测试不创建任务）")
+    check("任务不存在时返回 False", G.task_exists() is False)
+    with patch.object(G, "_run_schtasks", side_effect=[(0, "created"), (0, xml)]) as scheduler:
+        check("发布版创建任务并查回最高权限", G.create_elevated_task()[0]
+              and [call.args[0][0] for call in scheduler.call_args_list] == ["/create", "/query"])
     ver = G.verify_elevated_task()
     check("诊断报告包含关键条目",
           all(k in ver for k in ("计划任务名", "计划任务存在", "任务为最高权限",
@@ -190,12 +192,10 @@ except Exception as e:                                       # noqa: BLE001
 
 # ============================================================
 section("③ 交棒逻辑（用桩函数替身，绝不真的建任务）")
-if G.is_elevated():
-    print("  [i] 当前是管理员权限，交棒路径不适用，本节跳过")
-else:
+with patch.object(G, "is_elevated", return_value=False), \
+        patch.object(G, "single_mutex_name", return_value=f"Local\\SwapMonitors_test_{os.getpid()}"):
     _saved_cfg = G.load_cfg()
     _orig_exists, _orig_start = G.task_exists, G.start_elevated_task
-    _orig_acquire = G._acquire_single_instance
     try:
         # (a) 没开管理员模式 → 不该交棒，也不该去查任务
         G.save_cfg({**G.DEFAULT_CFG, "run_as_admin": False})
@@ -251,8 +251,6 @@ else:
 
 
 # 交棒失败后，另一实例可能已在空档中接管；只在手动启动时唤醒它。
-from unittest.mock import Mock, patch
-
 for minimized in (False, True):
     signal = Mock()
     with patch.multiple(G, load_cfg=lambda: {"run_as_admin": True},
@@ -499,6 +497,58 @@ finally:
         pass
     G.AUTOSTART_CMD = _orig_cmd_path
 
+_frozen.stop()
+_scheduler.stop()
+section("源码版逐次提权，保留发布版任务与共享配置")
+for lang in ("zh", "en"):
+    G.set_language(lang)
+    hint = G._source_admin_hint()
+    check(f"{lang} 说明包含解释器原因、准确的按钮名及 UAC", "Python" in hint
+          and G.T("以管理员身份重启") in hint and "UAC" in hint)
+G.set_language("zh")
+flags = {"run_as_admin": True, "_pending_admin_setup": True, "_handover_show": True}
+G.save_cfg({**G.DEFAULT_CFG, **flags})
+root = tk.Tk()
+root.withdraw()
+try:
+    with patch.object(G, "is_elevated", return_value=False), \
+            patch.object(root, "after", wraps=root.after) as after, \
+            patch.object(G, "_run_schtasks") as scheduler:
+        app = G.App(root)
+        check("源码隐藏持久开关，旧配置不会显示已设管理员模式",
+              not hasattr(app, "admin_var") and "已设管理员模式" not in app.perm_lbl.cget("text"))
+        check("旧配置不会调度自愈", all(app._admin_selfheal not in c.args for c in after.call_args_list))
+        check("旧配置不会交棒", not G._maybe_hand_over_to_admin(False))
+        app.set_run_as_admin()
+        check("持久设置不会发起提权", not app._prompt_elevate_for_admin())
+        with patch.object(G, "is_elevated", return_value=True):
+            app._admin_selfheal()
+            app.cfg.update(run_as_admin=False, _pending_admin_setup=False)
+            app._admin_selfheal()
+            app.cfg.update(flags)
+        with patch.object(G, "_task_xml") as xml_builder:
+            check("底层创建在生成 XML 前拒绝", not G.create_elevated_task()[0] and not xml_builder.called)
+        with patch.object(G, "relaunch_as_admin", return_value=True) as relaunch:
+            app.elev_btn.invoke()
+            check("手动按钮仍调用 UAC 重启", relaunch.call_count == 1)
+        check("源码保存普通设置后保留三个发布版标记",
+              all(G.load_cfg()[k] == v for k, v in flags.items()))
+        scheduler.assert_not_called()
+finally:
+    root.destroy()
+
+with patch.object(subprocess, "run") as process:
+    check("源码底层拒绝运行、删除和同步发布版任务",
+          not G.start_elevated_task()[0] and not G.delete_elevated_task()[0] and not G.sync_task_if_moved())
+    process.assert_not_called()
+
+with patch.object(G, "_acquire_single_instance", return_value=True), \
+        patch.object(G, "_consume_show_flag"), patch.object(G.tk, "Tk") as window, \
+        patch.object(G, "App") as application, patch.object(sys, "argv", ["swap_gui.py", "--minimized"]):
+    application.return_value.cfg = flags.copy()
+    G.main()
+    check("源码静默启动不消费发布版显示标记", application.return_value.cfg == flags
+          and not application.return_value._save.called and not window.return_value.deiconify.called)
 
 print()
 if failures:
