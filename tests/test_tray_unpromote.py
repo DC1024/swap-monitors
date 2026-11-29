@@ -214,6 +214,22 @@ check("promote_icon 一次都没被调用（老代码这里必调一次）",
 check("提示里说清了图标收在 ^ 里", "隐藏的图标" in app.hint, app.hint[:60])
 check("状态栏也说清了", bool(app.status) and "隐藏区" in app.status[0], str(app.status))
 
+# 模态提示可能在内部处理下一次 tray_ok；失败后允许再试，成功只提示一次。
+app = FakeApp({})
+attempts = []
+
+
+def show_on_retry(tip):
+    attempts.append(tip)
+    app._maybe_hint_overflow()
+    return len(attempts) == 2
+
+
+app._overflow_hint = show_on_retry
+for _ in range(3):
+    app._maybe_hint_overflow()
+check("失败后重试，重入及成功后不重复展示", len(attempts) == 2 and app._overflow_hinted)
+
 print("\n== 10) 只有明确开了 promote_tray_icon 才写 ==")
 app = FakeApp({"promote_tray_icon": True})
 app._maybe_hint_overflow()
