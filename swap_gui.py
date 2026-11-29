@@ -1436,6 +1436,7 @@ class App:
         self.mons = []
         self.wins = []
         self.hk = None
+        self._show_registered_hotkey = False
         self.hk_shown = self.cfg["hotkey"].upper()
         self.hk_count = 0          # 热键触发次数，既是有用反馈也方便自检
         self.hidden = False        # 是否已收进托盘
@@ -1769,6 +1770,7 @@ class App:
         top.grab_set()
 
     def apply_hotkey(self):
+        self._show_registered_hotkey = False
         spec = self.hk_var.get().strip()
         try:
             parse_hotkey(spec)
@@ -2497,11 +2499,13 @@ class App:
                 ev, val = self.q.get_nowait()
                 if ev == "hotkey":
                     self.hk_count += 1
-                    self._hk_label(ok=True)
+                    if self._show_registered_hotkey:
+                        self._hk_label(ok=True)
                     self.set_status(T("热键触发第 {count} 次，正在互换…", count=self.hk_count))
                     self.do_swap()
                 elif ev == "hk_ok":
                     # 只有这里才把热键写进配置：注册成功 = 这个组合真的能用。
+                    self._show_registered_hotkey = True
                     self.hk_shown, _spec = val
                     if self.cfg.get("hotkey") != _spec:
                         self.cfg["hotkey"] = _spec
@@ -2511,7 +2515,8 @@ class App:
                                      hotkey=self.hk_shown))
                 elif ev == "tray_ok":
                     self.tray_ok = bool(val)
-                    self._hk_label(ok=True)
+                    if self._show_registered_hotkey:
+                        self._hk_label(ok=True)
                     if val:
                         self._tray_reinit_left = 10
                         self._maybe_hint_overflow()
@@ -2524,6 +2529,7 @@ class App:
                     if self.hk:
                         self.hk.reinit_tray()
                 elif ev == "hk_fail":
+                    self._show_registered_hotkey = False
                     self.hk_state.configure(text=f"✗ {val}", foreground=C_WARN)
                 elif ev == "tray_show":
                     self.show_window()

@@ -84,6 +84,9 @@ class FakeHk:
     def set_hotkey(self, spec):
         self.specs.append(spec)
 
+    def icon_rect(self):
+        return None
+
     def stop(self):
         pass
 
@@ -98,9 +101,20 @@ check("把新组合交给了托盘线程", app.hk.specs == [NEW], str(app.hk.spe
 check("还没注册成功，cfg 里不能先写新值", app.cfg["hotkey"] == OLD, str(app.cfg.get("hotkey")))
 check("磁盘上也不能先写新值", on_disk_hotkey() == OLD, str(on_disk_hotkey()))
 
+pending = app.hk_state.cget("text")
+app.q.put(("tray_ok", True))
+app._poll_once()
+check("托盘就绪时保留正在注册状态", app.hk_state.cget("text") == pending)
+app.q.put(("hk_fail", "conflict"))
+for ready in (False, True):
+    app.q.put(("tray_ok", ready))
+    app._poll_once()
+    check("托盘事件保留热键失败信息", "conflict" in app.hk_state.cget("text"))
+
 app.q.put(("hk_ok", ("Ctrl+Alt+F10", NEW)))       # 模拟托盘线程注册成功
 app._poll()
 check("注册成功后才落盘", on_disk_hotkey() == NEW, str(on_disk_hotkey()))
+check("注册成功后更新热键标签", "Ctrl+Alt+F10" in app.hk_state.cget("text"))
 check("cfg 同步更新", app.cfg["hotkey"] == NEW, str(app.cfg.get("hotkey")))
 
 # ============================================================
