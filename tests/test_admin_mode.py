@@ -460,6 +460,18 @@ try:
         _disk2 = json.load(f)
     check("清掉的状态也落盘了", _disk2.get("_pending_admin_setup") is False, str(_disk2))
 
+    with patch.object(G, "is_elevated", return_value=False), \
+            patch.object(G, "task_exists", return_value=True), \
+            patch.object(G, "delete_elevated_task", side_effect=[(False, "denied"), (True, "")]), \
+            patch.object(G.messagebox, "showwarning") as warn, patch.object(app, "set_status") as status:
+        app.admin_var.set(False)
+        app.set_run_as_admin()
+        check("删除失败恢复开关与持久配置", app.admin_var.get() and G.load_cfg()["run_as_admin"])
+        check("普通权限删除失败也显示原因", warn.call_count == 1 and "denied" in status.call_args.args[0])
+        app.admin_var.set(False)
+        app.set_run_as_admin()
+        check("再次删除成功才关闭管理员模式", not app.admin_var.get() and not G.load_cfg()["run_as_admin"])
+
     # 反向：未提权就回来（用户在 UAC 上点了「否」）→ 不能留下永远待办
     with open(TEST_CFG, "w", encoding="utf-8") as f:
         json.dump({"hotkey": "ctrl+alt+f9", "exclude_title": ".*",

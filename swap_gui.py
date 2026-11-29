@@ -1880,17 +1880,20 @@ class App:
                       "系统返回：{out}", out=out.strip()[:300]),
                     parent=self.root)
             return
-        # 关闭：删掉任务，并同步关掉「开机自启」（那是任务在管的事）
-        self.cfg["run_as_admin"] = False
-        self._save()
         if task_exists():
             ok, out = delete_elevated_task()
-            if not ok and is_elevated():
-                messagebox.showwarning(
-                    APP_TITLE,
-                    T("删除计划任务失败：{out}", out=out.strip()[:200]),
-                    parent=self.root)
+            if not ok:
+                self.admin_var.set(True)
+                self.cfg["run_as_admin"] = True
+                self._save()
+                self.update_perm_label()
+                error = T("删除计划任务失败：{out}", out=out.strip()[:200])
+                self.set_status(error)
+                messagebox.showwarning(APP_TITLE, error, parent=self.root)
                 return
+        self.cfg["run_as_admin"] = False
+        self._save()
+        self.update_perm_label()
         self.set_status(T("已关闭管理员模式，下次启动恢复为普通权限"))
 
     def _remove_startup_cmd(self):
