@@ -24,6 +24,9 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions:
+  contents: read
+
 concurrency:
   # 同一个分支连续推两次，取消前一次，省 runner 时间。
   #
@@ -50,10 +53,10 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 准备 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -63,6 +66,11 @@ jobs:
 
       - name: 语法检查
         run: python -m compileall -q swap_gui.py swap_windows.py swap_i18n.py make_icon.py tests
+
+      - name: 静态检查 (ruff)
+        run: |
+          pip install ruff
+          ruff check --select=E9,F63,F7,F82 .
 
       # ---- 纯逻辑：不创建窗口、不移动窗口，任何机器都能跑 ----
       # 每个脚本单独跑、单独报，不能用 && 串：串起来第一个挂了后面的根本不跑，
